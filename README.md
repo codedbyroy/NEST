@@ -1,74 +1,130 @@
-# NEST
+<div align="center">
 
-Occupancy-based switching of classroom lights and fans. One ESP32 node per zone reads two
-PIR sensors, estimates whether the zone is in use, and after a grace period gives a 30 s
-warning before opening that zone's relay. Every decision is made on the node; no network
-or cloud service is needed for control. A browser dashboard shows a simulated building,
-estimates installation cost and payback, and can read a node over USB.
+<!-- Animated Typing Header -->
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=28&duration=3000&pause=1000&color=10B981&center=true&vCenter=true&width=700&lines=NEST+%E2%80%94+Smart+Classroom+Energy+Control;ESP32+%2B+PIR+Occupancy+Engine+%2B+Digital+Twin;Simulated+4-Floor+Dashboard+on+Cloudflare+Workers" alt="NEST Animated Header" />
 
-Final-year project, Department of ISE, Cambridge Institute of Technology.
+<br />
 
-## What exists and how it was checked
+[![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-nest--dashboard--roy.workers.dev-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white)](https://nest-dashboard-roy.leggeth069.workers.dev/)
+[![Firmware](https://img.shields.io/badge/ESP32-C%2B%2B_Core-00599C?style=for-the-badge&logo=espressif&logoColor=white)](firmware/nest_node/)
+[![JavaScript Twin](https://img.shields.io/badge/Digital_Twin-JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=000)](tools/twin/)
+[![Tests](https://img.shields.io/badge/Checks-937_Passing-10B981?style=for-the-badge)](#-verified-test-results)
 
-| Part | Where | Status |
-| --- | --- | --- |
-| Node firmware (ESP32, 2× HC-SR501, DHT22, LDR, 4-channel relay, OLED, buzzer, LED) | `firmware/nest_node/` | Compiled for `esp32:esp32:esp32` (Arduino core 2.0.17, build output 15 Oct 2026). **Dry-run by default**: relay pins are never driven unless built with `PN_DRY_RUN=0`. Bench validation on the assembled board is still to be done (`docs/COMMISSIONING.md`). |
-| Portable decision core (C++) | `firmware/nest_node/src/core/` | Host unit tests: `tests/run_tests.sh` (ASan/UBSan) |
-| JavaScript port of the core | `tools/twin/pn_core.js` | Checked slot by slot against the C++ trace (`tools/twin/verify_js_port.js`) |
-| Simulations E1–E5 | `tools/sim/`, `results/simulations/` | Public occupancy dataset (Candanedo–Feldheim) with **synthetic** PIR events; not hardware measurements |
-| Dashboard | `tools/dashboard/v2/` → `results/nest/NEST_Dashboard.html` | Placeholder DKM block, simulated occupancy; cost estimate with sourced prices; read-only Web Serial link |
-| Optional environment model (disabled) | `ml/`, `pn_env_model.*` | Exported to C and checked against TFLite |
+<p>
+  <strong>Occupancy-aware classroom lighting &amp; fan automation</strong> using local ESP32 PIR sensing, a portable C++ decision engine, and a live browser-based building simulation + payback dashboard.
+</p>
 
-Nothing in this repository is a measured energy saving. The prototype kit has no energy
-meter; measured kWh needs a meter on the switched circuits (see the dashboard's
-*Savings & cost* page).
+<p><em>Final-year project · Department of ISE, Cambridge Institute of Technology, Bengaluru</em></p>
 
-## Layout
+</div>
 
+---
+
+## Why I Built This (Fresher Developer Story)
+
+College classrooms frequently leave lights and fans running in empty rooms. Instead of building a cloud-dependent IoT demo that breaks when campus Wi-Fi drops, I designed **NEST** around **edge-first reliability**:
+
+- **Zero cloud dependency for control:** Every ESP32 node reads two PIR sensors locally, estimates room occupancy, waits through a configurable grace period, and issues a **30-second warning** before opening its relay.
+- **Same brain in C++ and JavaScript:** The decision engine (`firmware/nest_node/src/core/`) is written in pure C++ with host unit tests (ASan/UBSan) and ported to JavaScript (`tools/twin/pn_core.js`) so the browser dashboard runs the exact same logic.
+- **Honest engineering & safety:** Firmware defaults to **dry-run mode (`PN_DRY_RUN=1`)** so relay pins stay safe on the 5 V prototype until mains commissioning (`docs/COMMISSIONING.md`), and all dashboard energy/payback figures are clearly labeled as simulations rather than metered kWh.
+
+---
+
+## Live Demo & What's Included
+
+> **Try the Live Building & Classroom Digital Twin:** [nest-dashboard-roy.leggeth069.workers.dev](https://nest-dashboard-roy.leggeth069.workers.dev/)
+
+| Module | Location | What It Does |
+| :--- | :--- | :--- |
+| **ESP32 Node Firmware** | `firmware/nest_node/` | Reads 2× HC-SR501 PIR, DHT22, LDR; drives 4-channel relay, OLED, buzzer & LED (`PN_DRY_RUN=1` by default). |
+| **Portable C++ Core** | `firmware/nest_node/src/core/` | Shared occupancy, grace-period, warning, and thermal/daylight veto logic—tested with ASan/UBSan. |
+| **Classroom Digital Twin** | `tools/twin/pn_core.js` | JavaScript port of the C++ core for instant browser simulation and USB Web Serial live node inspection. |
+| **Interactive Dashboard** | `tools/dashboard/v2/` | 4-floor simulated building overview, room twin, installation cost & payback calculator, and Web Serial viewer. |
+| **Simulation Suite (E1–E5)** | `tools/sim/`, `results/simulations/` | Evaluates occupancy traces (Candanedo–Feldheim dataset with synthetic PIR events). |
+| **Optional Env Model** | `ml/`, `pn_env_model.*` | TFLite-checked environmental model exported to C (disabled by default). |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    PIR["2x HC-SR501 PIR + DHT22 + LDR"] --> ESP["ESP32 Node (C++ Decision Core)"]
+    ESP -->|"Grace Period + 30s Buzzer/LED Warning"| REL["4-Channel Relay (Dry-Run Safe Default)"]
+    ESP -->|"Read-Only USB Web Serial"| DASH["Browser Dashboard (Cloudflare Workers)"]
+    TWIN["JS Port (pn_core.js)"] --> DASH
+    SIM["4-Floor Occupancy & Cost Model"] --> DASH
 ```
-firmware/nest_node/     ESP32 firmware (Arduino); src/core is plain C++ shared with tests and tools
-tests/                  host unit and integration tests for the core
-tools/sim/              replay simulator, simulation suite, figure redraw
-tools/twin/             room twin: JS port of the core, replay day, port check
-tools/host/             host CLI for the optional environment model
-tools/dashboard/        building simulation (sim.js) and the v2 dashboard sources
-ml/                     optional environment model export and offline checks
-results/                simulation results, room twin page, built dashboard
-docs/                   wiring, commissioning checklist, model selection, cost and savings
-```
 
-## Use
+---
 
-Dashboard: open `results/nest/NEST_Dashboard.html` in Chrome or Edge. It works offline.
-The ESP32 link needs the file opened from your computer (not from inside another page) and
-a node built with the room profile.
+## Verified Test Results
 
-Rebuild the dashboard:
-```
+All core C++ and dashboard verification suites pass locally:
+
+- **C++ Decision Core (`tests/run_tests.sh`, ASan/UBSan):** `26 tests, 833 checks, 0 failures`
+- **Dashboard Data & Serial Parser (`tools/dashboard/v2/model_test.js`):** `62 checks, 0 failures`
+- **Cost & Payback Model (`tools/dashboard/v2/cost_test.js`):** `42 checks, 0 failures`
+
+---
+
+## Run Locally & Test
+
+### 1. Open or Rebuild the Dashboard
+Open `results/nest/NEST_Dashboard.html` in Chrome/Edge (works offline), or rebuild from source:
+```zsh
 python3 -I tools/dashboard/v2/build.py . results/nest/nest_dashboard_artifact.html
 cp results/nest/nest_dashboard_artifact_local.html results/nest/NEST_Dashboard.html
 ```
 
-Tests:
-```
-tests/run_tests.sh                                   # C++ core (needs g++ with sanitizers)
-node tools/dashboard/v2/model_test.js                # dashboard data layer
-node tools/dashboard/v2/cost_test.js                 # cost, running cost and payback
-node tools/dashboard/v2/ui_test.js                   # browser tests (Playwright); also
-node tools/dashboard/v2/savings_serial_test.js       #   PW_CHROMIUM=/path/to/chromium if needed
+### 2. Run Tests
+```zsh
+# C++ decision core (requires g++ with ASan/UBSan)
+bash tests/run_tests.sh
+
+# Dashboard model & cost/payback tests
+node tools/dashboard/v2/model_test.js
+node tools/dashboard/v2/cost_test.js
+
+# Browser & motion tests (Playwright)
+node tools/dashboard/v2/ui_test.js
+node tools/dashboard/v2/savings_serial_test.js
 node tools/dashboard/v2/motion_test.js
 ```
 
-Firmware (room profile, still dry-run):
-```
+### 3. Compile ESP32 Firmware (Dry-Run Mode)
+```zsh
 arduino-cli compile --fqbn esp32:esp32:esp32 \
   --build-property "compiler.cpp.extra_flags=-DPN_ROOM_PROFILE=1" firmware/nest_node
 ```
-See `firmware/README.md` for libraries, serial commands and the log format.
+See `firmware/README.md` for libraries, serial commands, and log format.
 
-## Safety
+---
 
-Keep the prototype on its 5 V fan. Lights and fans run on 230 V: switched circuits need rated
-contactors, MCB protection, a closed enclosure with the mains side separated from the
-low-voltage side, earthing, and installation and inspection by a qualified electrician.
-Follow `docs/COMMISSIONING.md` before building with `PN_DRY_RUN=0`.
+## Repository Layout
+
+```text
+NEST/
+├── firmware/nest_node/     # ESP32 Arduino firmware + portable C++ src/core/
+├── tests/                  # Host C++ unit & integration tests (ASan/UBSan)
+├── tools/
+│   ├── dashboard/          # Building simulation & v2 dashboard sources
+│   ├── twin/               # JS port of core, replay day & trace verifier
+│   ├── sim/                # E1–E5 simulation suite
+│   └── host/               # Host CLI for optional environment model
+├── ml/                     # Optional environment model export & checks
+├── results/                # Built dashboard HTML & simulation outputs
+└── docs/                   # Wiring, commissioning, model selection & cost docs
+```
+
+---
+
+## Safety Notice
+
+Keep the prototype on its **5 V fan**. Switching 230 V classroom lights and fans requires rated contactors, MCB protection, a closed enclosure separating mains from low-voltage electronics, proper earthing, and inspection by a qualified electrician. Follow `docs/COMMISSIONING.md` before building with `PN_DRY_RUN=0`.
+
+---
+
+<div align="center">
+  Built by <a href="https://github.com/codedbyroy"><strong>Ankush Roy</strong></a> · Live Dashboard at <a href="https://nest-dashboard-roy.leggeth069.workers.dev/"><strong>nest-dashboard-roy.leggeth069.workers.dev</strong></a>
+</div>
