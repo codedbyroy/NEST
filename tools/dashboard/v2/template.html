@@ -593,7 +593,33 @@ code{font:12px var(--f-mono);background:var(--sunk);padding:1px 5px;border-radiu
 <div class="tip" id="tip" role="tooltip"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script>/*__PN_CORE__*/</script>
+
+<dialog id="flasherModal" style="background:var(--card2);color:var(--text);border:1px solid var(--line2);border-radius:var(--r-lg);padding:24px;width:min(520px,90vw);box-shadow:0 20px 40px rgba(0,0,0,.8)">
+  <h2 style="margin-top:0;font:700 18px var(--f-display);display:flex;align-items:center;gap:10px">
+    <svg class="ic lg" viewBox="0 0 24 24"><path d="M12 3v13M9 6l3-3 3 3M7.5 10v2.5L12 15M16.5 9v3L12 15M12 16.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+    ESP32 Web Flasher & Provisioning
+  </h2>
+  <p style="color:var(--text2);font-size:13.5px;margin-bottom:16px">
+    Flash NEST firmware directly to your ESP32 dev board via USB Web Serial without installing Arduino IDE or toolchains.
+  </p>
+  <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:20px">
+    <button type="button" class="pillbtn" id="connectSerialBtn" style="justify-content:center;background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">
+      Connect & Inspect ESP32 over USB
+    </button>
+    <div id="serialStatus" style="font-size:12.5px;color:var(--text3);padding:8px;background:var(--sunk);border-radius:var(--r-sm)">Not connected</div>
+  </div>
+  <div style="border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:10px">
+    <div class="eyebrow">Quick Flashing Options</div>
+    <div style="font-size:13px;color:var(--text2)">
+      1. <b>Browser Flasher (ESP Web Tools):</b> Plug in ESP32 and use WebSerial/WebUSB.<br>
+      2. <b>PlatformIO CLI:</b> Run <code style="background:var(--sunk);padding:2px 6px;border-radius:4px">pio run -t upload</code> inside <code style="background:var(--sunk);padding:2px 6px;border-radius:4px">firmware/</code>.
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:20px">
+    <button type="button" class="pillbtn" id="closeFlasherBtn">Close</button>
+  </div>
+</dialog>
+<script>/*__PN_CORE__*/
 <script>/*__SIM__*/</script>
 <script>/*__MODEL__*/</script>
 <script>/*__COST__*/</script>

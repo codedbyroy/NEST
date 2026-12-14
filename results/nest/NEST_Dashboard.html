@@ -1,5 +1,3 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
 <title>NEST</title>
 <style>
 /* Layout: icon rail + one playback bar; flat cards, system fonts (works offline). Animation follows
@@ -595,6 +593,32 @@ code{font:12px var(--f-mono);background:var(--sunk);padding:1px 5px;border-radiu
 <div class="tip" id="tip" role="tooltip"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+
+<dialog id="flasherModal" style="background:var(--card2);color:var(--text);border:1px solid var(--line2);border-radius:var(--r-lg);padding:24px;width:min(520px,90vw);box-shadow:0 20px 40px rgba(0,0,0,.8)">
+  <h2 style="margin-top:0;font:700 18px var(--f-display);display:flex;align-items:center;gap:10px">
+    <svg class="ic lg" viewBox="0 0 24 24"><path d="M12 3v13M9 6l3-3 3 3M7.5 10v2.5L12 15M16.5 9v3L12 15M12 16.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+    ESP32 Web Flasher & Provisioning
+  </h2>
+  <p style="color:var(--text2);font-size:13.5px;margin-bottom:16px">
+    Flash NEST firmware directly to your ESP32 dev board via USB Web Serial without installing Arduino IDE or toolchains.
+  </p>
+  <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:20px">
+    <button type="button" class="pillbtn" id="connectSerialBtn" style="justify-content:center;background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">
+      Connect & Inspect ESP32 over USB
+    </button>
+    <div id="serialStatus" style="font-size:12.5px;color:var(--text3);padding:8px;background:var(--sunk);border-radius:var(--r-sm)">Not connected</div>
+  </div>
+  <div style="border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:10px">
+    <div class="eyebrow">Quick Flashing Options</div>
+    <div style="font-size:13px;color:var(--text2)">
+      1. <b>Browser Flasher (ESP Web Tools):</b> Plug in ESP32 and use WebSerial/WebUSB.<br>
+      2. <b>PlatformIO CLI:</b> Run <code style="background:var(--sunk);padding:2px 6px;border-radius:4px">pio run -t upload</code> inside <code style="background:var(--sunk);padding:2px 6px;border-radius:4px">firmware/</code>.
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:20px">
+    <button type="button" class="pillbtn" id="closeFlasherBtn">Close</button>
+  </div>
+</dialog>
 <script>// JavaScript port of the firmware decision core (pn_core.cpp / pn_node.cpp), room
 // profile only, beta = 0 (PIR-only), no daylight or outdoor data, thermal screen
 // disabled (cooling switch-offs vetoed). Verified slot-by-slot against the C++ trace
@@ -666,7 +690,7 @@ code{font:12px var(--f-mono);background:var(--sunk);padding:1px 5px;border-radiu
   root.PN = { CFG, ST, EV, EV_NAME, makeNode, z0 };
   if (typeof module !== "undefined") module.exports = root.PN;
 })(typeof globalThis !== "undefined" ? globalThis : this);
-</script>
+
 <script>// NEST building simulation (scale-up scenario).
 // A placeholder DKM block: rooms split into zones, one NEST node per zone running
 // the firmware decision core (pn_core.js, verified against the C++). Occupancy comes from a
@@ -2917,9 +2941,48 @@ function frame(now) {
 }
 RM.addEventListener && RM.addEventListener("change", () => go(st.page));
 syncPlay(); syncSpeed(); syncScen(); buildScrub();
+
+const flasherModal = document.getElementById("flasherModal");
+const flasherLink = document.getElementById("flasherLink");
+if (flasherLink && flasherModal) {
+  flasherLink.addEventListener("click", () => {
+    if (typeof flasherModal.showModal === "function") flasherModal.showModal();
+    else flasherModal.hidden = false;
+  });
+  document.getElementById("closeFlasherBtn").addEventListener("click", () => {
+    if (typeof flasherModal.close === "function") flasherModal.close();
+    else flasherModal.hidden = true;
+  });
+  document.getElementById("connectSerialBtn").addEventListener("click", async () => {
+    const statusEl = document.getElementById("serialStatus");
+    try {
+      if (!navigator.serial) {
+        statusEl.textContent = "Web Serial API is not supported in this browser. Please use Chrome or Edge.";
+        return;
+      }
+      statusEl.textContent = "Requesting serial port...";
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      statusEl.textContent = "Connected successfully! Reading ESP32 telemetry...";
+      const reader = port.readable.getReader();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const text = new TextDecoder().decode(value);
+          if (text) statusEl.textContent = "Receiving data: " + text.trim().slice(0, 60);
+          break;
+        }
+      } finally {
+        reader.releaseLock();
+        await port.close();
+      }
+    } catch (err) {
+      statusEl.textContent = "Connection note: " + (err.message || err);
+    }
+  });
+}
 go((location.hash || "#overview").slice(1));
 requestAnimationFrame(frame);
 })();
 </script>
-
-</body></html>

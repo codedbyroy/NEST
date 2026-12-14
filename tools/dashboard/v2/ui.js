@@ -1356,6 +1356,47 @@ function frame(now) {
 }
 RM.addEventListener && RM.addEventListener("change", () => go(st.page));
 syncPlay(); syncSpeed(); syncScen(); buildScrub();
+
+const flasherModal = document.getElementById("flasherModal");
+const flasherLink = document.getElementById("flasherLink");
+if (flasherLink && flasherModal) {
+  flasherLink.addEventListener("click", () => {
+    if (typeof flasherModal.showModal === "function") flasherModal.showModal();
+    else flasherModal.hidden = false;
+  });
+  document.getElementById("closeFlasherBtn").addEventListener("click", () => {
+    if (typeof flasherModal.close === "function") flasherModal.close();
+    else flasherModal.hidden = true;
+  });
+  document.getElementById("connectSerialBtn").addEventListener("click", async () => {
+    const statusEl = document.getElementById("serialStatus");
+    try {
+      if (!navigator.serial) {
+        statusEl.textContent = "Web Serial API is not supported in this browser. Please use Chrome or Edge.";
+        return;
+      }
+      statusEl.textContent = "Requesting serial port...";
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      statusEl.textContent = "Connected successfully! Reading ESP32 telemetry...";
+      const reader = port.readable.getReader();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const text = new TextDecoder().decode(value);
+          if (text) statusEl.textContent = "Receiving data: " + text.trim().slice(0, 60);
+          break;
+        }
+      } finally {
+        reader.releaseLock();
+        await port.close();
+      }
+    } catch (err) {
+      statusEl.textContent = "Connection note: " + (err.message || err);
+    }
+  });
+}
 go((location.hash || "#overview").slice(1));
 requestAnimationFrame(frame);
 })();
