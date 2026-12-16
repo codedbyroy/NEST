@@ -173,9 +173,14 @@ const MOCK = () => {
   /* ---------------- JSON hardware monitor ---------------- */
   await p.goto(URL + "#hardware"); await wait(300);
   await p.selectOption("#physicalRoom", { index: 1 }); await p.click("#hwConnect"); await wait(200);
-  const frame = { nest: 1, t: 24, h: 60, l: 123, dark: 1, p: 1, q: 0, occupied: 1, idle: 1, timeout: 30, lead: 2, fan: 1, warn: 0, lamp: 0, m: "A", lm: "U", alert: 0, dht: "ok", oled: "ok", warning_pattern: 0, warning_step: 0, song: 0, step: 0, pad: 0 };
+  const frame = { nest: 1, t: 24, h: 60, l: 123, dark: 1, p: 1, q: 0, occupied: 1, idle: 1, timeout: 30, lead: 2, fan: 1, warn: 0, lamp: 0, m: "A", lm: "U", alert: 0, dht: "ok", oled: "ACK 0x3c SDA 21 SCL 22", warning_pattern: "G33", warning_step: 0, song: 0, step: 0, pad: [0, 0, 0, 0, 0] };
   await E(x => __send(JSON.stringify(x) + "\n"), frame); await wait(200);
   ok("JSON frame renders and enables commands", /24 °C/.test(await txt("#hardwareData")) && await p.isEnabled('[data-command="A"]'));
+  ok("real diagnostics render", /Pad: 0,0,0,0,0/.test(await txt("#hardwareData")) && /G33/.test(await txt("#hardwareData")) && /ACK 0x3c SDA 21 SCL 22/.test(await txt("#hardwareData")));
+  ok("active modes highlighted", await p.getAttribute('[data-command="A"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="P"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="U"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="N"]', 'aria-pressed') === 'false' && await p.locator('[data-command="P"]').evaluate(e => e.classList.contains('btnp')));
+  await p.selectOption("#physicalRoom", "");
+  ok("room selection hint shown", /Select a physical room above to enable Fan, Light, and Buzzer controls\./.test(await txt("#hardwareData")));
+  await p.selectOption("#physicalRoom", { index: 1 });
   await p.click('[data-command="A"]');
   await E(x => { const t = JSON.stringify(x); __send(t.slice(0, 12)); __send(t.slice(12) + "\n" + JSON.stringify({ ...x, t: null, h: null }) + "\n"); }, frame); await wait(200);
   ok("split and multiple JSON frames preserve history and null climate", await E(() => PNM.st.live.history.length === 3) && /No data/.test(await txt("#hardwareData")));

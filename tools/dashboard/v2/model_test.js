@@ -46,6 +46,10 @@ M.st.A.allowCooling = !M.st.A.allowCooling; M.st.day = 0;
 
 /* ---------- serial line validation (formats from firmware/nest_node/src/app.cpp) ---------- */
 const P = M.parseSerialLine;
+const realFrame = { nest: 1, t: 24, h: 60, l: 123, dark: 1, p: 1, q: 0, occupied: 1, idle: 1, timeout: 30, lead: 2, fan: 1, warn: 0, lamp: 0, m: "A", lm: "U", alert: 0, dht: "ok", oled: "ACK 0x3c SDA 21 SCL 22", warning_pattern: "G33", warning_step: 0, song: 0, step: 0, pad: [0, 0, 0, 0, 0] };
+ok("real ESP32 JSON accepted", P(JSON.stringify(realFrame)).type === "JSON");
+ok("invalid pad array rejected", P(JSON.stringify({ ...realFrame, pad: [0, "0"] })).type === "bad");
+ok("optional diagnostics accepted", P(JSON.stringify({ ...realFrame, pad: null, oled: null, song: undefined })).type === "JSON");
 const L0 = "L,123456,1,4,865,0,0,0,2,0,0,0,0,0,0,0,0";
 let q = P(L0);
 ok("valid L line parsed", q.type === "L" && q.t === 123456 && q.act === true && q.n === 4 && near(q.O, 0.865) && q.s.join("") === "0002", JSON.stringify(q).slice(0, 80));

@@ -178,8 +178,8 @@
     if (l[0] === "{") {
       try {
         const v = JSON.parse(l), nums = ["l", "p", "q", "idle", "fan", "warn", "timeout", "lead", "lamp", "dark", "occupied", "alert"];
-        const diag = ["dht", "oled", "warning_pattern", "warning_step", "song", "step", "pad"];
-        if (v.nest !== 1 || !["A", "F", "M"].includes(v.m) || !["U", "W", "X"].includes(v.lm) || !nums.every(k => typeof v[k] === "number" && Number.isFinite(v[k])) || !["t", "h"].every(k => v[k] === null || (typeof v[k] === "number" && Number.isFinite(v[k]))) || !diag.every(k => Object.hasOwn(v, k) && ["number", "string", "boolean"].includes(typeof v[k]))) return { type: "bad", why: "invalid JSON telemetry" };
+        const diag = ["dht", "oled", "warning_pattern", "warning_step", "song", "step"];
+        if (v.nest !== 1 || !["A", "F", "M"].includes(v.m) || !["U", "W", "X"].includes(v.lm) || !nums.every(k => typeof v[k] === "number" && Number.isFinite(v[k])) || !["t", "h"].every(k => v[k] === null || (typeof v[k] === "number" && Number.isFinite(v[k]))) || !diag.every(k => v[k] == null || ["number", "string", "boolean"].includes(typeof v[k])) || !(v.pad == null || ["number", "string", "boolean"].includes(typeof v.pad) || (Array.isArray(v.pad) && v.pad.every(x => typeof x === "number" && Number.isFinite(x))))) return { type: "bad", why: "invalid JSON telemetry" };
         return { type: "JSON", value: v };
       } catch (e) { return { type: "bad", why: "invalid JSON telemetry" }; }
     }
