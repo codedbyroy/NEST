@@ -220,7 +220,7 @@
   }
   const freshLive = (info) => ({ state: "connecting", zi: S.HW_ZONE, L: null, win: new Array(30).fill(0), pir: null, profile: null, dry: null, env: null,
     lastMs: 0, lastJsonMs: 0, lastCsvMs: 0, proto: null, lastAnyMs: 0, openedMs: Date.now(), nodeMs: -1, restarts: 0, lines: 0, valid: 0, bad: 0, garbled: 0, other: 0, lastBad: null, err: null, log: [], history: [], info: info || "",
-    confirm: 0, pulses: 0 }); // confirm = consecutive L lines with an advancing node clock; pulses = motion seen by the board
+    energyWh: 0, confirm: 0, pulses: 0 }); // confirm = consecutive L lines with an advancing node clock; pulses = motion seen by the board
   function ingestLine(raw) {
     const L = st.live; if (!L) return null;
     const q = parseSerialLine(raw); if (q.type === "empty") return q;
@@ -233,7 +233,7 @@
     if (q.type === "other" || q.type === "comment") { L.other++; return q; }
     if (q.type === "profile") { L.profile = q.profile; emit(); return q; }
     L.valid++;
-    if (q.type === "JSON") { L.proto = "json"; L.lastJsonMs = now; L.json = { ...q.value, receivedUtc: new Date(now).toISOString() }; L.history.push({ receivedUtc: L.json.receivedUtc, frame: { ...q.value } }); if (L.history.length > 500) L.history.shift(); L.lastMs = now; L.state = "receiving"; L.err = null; emit(); return q; }
+    if (q.type === "JSON") { if (L.json && L.lastJsonMs && now > L.lastJsonMs) { const elapsed = now - L.lastJsonMs; L.energyWh += ((L.json.fan === 1 ? 120 : 0) + ((L.json.lamp === 1 || L.json.alert === 1) ? 80 : 0) + 2) * Math.min(elapsed, SER.JSON_STALE_MS) / 3600000; if (elapsed > SER.JSON_STALE_MS) L.energyGap = true; } L.proto = "json"; L.lastJsonMs = now; L.json = { ...q.value, receivedUtc: new Date(now).toISOString() }; L.history.push({ receivedUtc: L.json.receivedUtc, frame: { ...q.value } }); if (L.history.length > 500) L.history.shift(); L.lastMs = now; L.state = "receiving"; L.err = null; emit(); return q; }
     // node restart: a boot line after data, or the node clock going backwards
     if ((q.type === "B" && L.nodeMs >= 0) || (q.t !== undefined && L.nodeMs >= 0 && q.t + 1000 < L.nodeMs)) { L.restarts++; L.win.fill(0); L.L = null; L.confirm = 0; if (L.state === "receiving") L.state = "waiting"; }
     if (q.t !== undefined) L.nodeMs = q.t;

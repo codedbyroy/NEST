@@ -192,6 +192,15 @@ const MOCK = () => {
   await p.click('[data-command="A"]');
   await E(x => { const t = JSON.stringify(x); __send(t.slice(0, 12)); __send(t.slice(12) + "\n" + JSON.stringify({ ...x, t: null, h: null }) + "\n"); }, frame); await wait(200);
   ok("split and multiple JSON frames preserve history and null climate", await E(() => PNM.st.live.history.length === 5) && /No data/.test(await txt("#hardwareData")));
+  ok("digital twin iframe", await p.locator("#view iframe[src='./NEST.html']").count() === 1);
+  const hardwareText = await txt("#view");
+  ok("live algorithm explained", /Live Control Algorithm/.test(hardwareText) && /PIR/.test(hardwareText) && /Light sensor/.test(hardwareText) && /ADC >= 2800/.test(hardwareText) && /ML/.test(hardwareText));
+  await E(x => __send(JSON.stringify({ ...x, lamp: 1 }) + "\n"), frame); await wait(200);
+  ok("estimated power and energy", /Live Estimated Power & Energy/.test(await txt("#hardwareData")) && /202 W/.test(await txt("#hardwareData")) && /Wh \/ .*kWh/.test(await txt("#hardwareData")) && /Estimated from Room 203 fixture ratings/.test(await txt("#hardwareData")));
+  for (const [extra, expected] of [[{song: "B"}, "Previewing 5 s shutdown warning"], [{song: "R"}, "Playing two short beeps"], [{song: "T", step: 2}, "Testing G33 · 1 kHz"], [{warn: 4}, "Warning active · 4 s"]]) {
+    await E(x => __send(JSON.stringify(x) + "\n"), { ...frame, ...extra }); await wait(200);
+    ok("buzzer state " + expected, (await txt("#songState")) === expected);
+  }
   await wait(1500); ok("heartbeat and command bytes written", await E(() => __serial.writes.includes(75) && __serial.writes.includes(65)));
   await wait(1100); const before = await E(() => __serial.writes.length); await wait(1600);
   ok("stale JSON disables controls and stops heartbeat", await p.isDisabled('[data-command="A"]') && await E(() => __serial.writes.length) === before);
