@@ -36,10 +36,11 @@ College classrooms frequently leave lights and fans running in empty rooms. Inst
 
 | Module | Location | What It Does |
 | :--- | :--- | :--- |
-| **ESP32 Node Firmware** | `firmware/nest_node/` | Reads 2× HC-SR501 PIR, DHT22, LDR; drives 4-channel relay, OLED, buzzer & LED (`PN_DRY_RUN=1` by default). |
+| **ESP32 Node Firmware** | `firmware/nest_node/` | Reads 2× HC-SR501 PIR, DHT22, LDR; drives 4-channel relay, OLED, buzzer & LED (`PN_DRY_RUN=1` by default). Emits CSV telemetry that the dashboard treats as read-only. |
 | **Portable C++ Core** | `firmware/nest_node/src/core/` | Shared occupancy, grace-period, warning, and thermal/daylight veto logic—tested with ASan/UBSan. |
 | **Classroom Digital Twin** | `tools/twin/pn_core.js` | JavaScript port of the C++ core for instant browser simulation and USB Web Serial live node inspection. |
-| **Interactive Dashboard** | `tools/dashboard/v2/` | 4-floor simulated building overview, room twin, installation cost & payback calculator, and Web Serial viewer. |
+| **Interactive Dashboard** | `tools/dashboard/v2/` | 4-floor simulated building overview, room twin, and installation cost & payback calculator. |
+| **Hardware Monitor & 3D Digital Twin** (`#hardware`) | `tools/dashboard/v2/twin3d/` (`NEST.html` + `NEST.glb`) | Over Web Serial at 115200 baud, compatible JSON ESP32 hardware emits newline-delimited JSON telemetry (`nest === 1`) and accepts single-character ASCII control commands (`K/N/P/A/M/F/U/W/X/B/R/T/S`) from the `#hardware` tab. |
 | **Simulation Suite (E1–E5)** | `tools/sim/`, `results/simulations/` | Evaluates occupancy traces (Candanedo–Feldheim dataset with synthetic PIR events). |
 | **Optional Env Model** | `ml/`, `pn_env_model.*` | TFLite-checked environmental model exported to C (disabled by default). |
 
@@ -49,9 +50,11 @@ College classrooms frequently leave lights and fans running in empty rooms. Inst
 
 ```mermaid
 flowchart LR
-    PIR["2x HC-SR501 PIR + DHT22 + LDR"] --> ESP["ESP32 Node (C++ Decision Core)"]
+    PIR["2x HC-SR501 PIR + DHT22 + LDR"] --> ESP["ESP32 with bundled nest_node firmware"]
     ESP -->|"Grace Period + 30s Buzzer/LED Warning"| REL["4-Channel Relay (Dry-Run Safe Default)"]
-    ESP -->|"Read-Only USB Web Serial"| DASH["Browser Dashboard (Cloudflare Workers)"]
+    ESP -->|"CSV telemetry (read-only)"| DASH["Browser Dashboard (Cloudflare Workers)"]
+    HW["Compatible JSON ESP32 hardware"] -->|"Newline-delimited JSON telemetry"| DASH
+    DASH -->|"Single-character ASCII commands"| HW
     TWIN["JS Port (pn_core.js)"] --> DASH
     SIM["4-Floor Occupancy & Cost Model"] --> DASH
 ```
@@ -75,6 +78,11 @@ Open `results/nest/NEST_Dashboard.html` in Chrome/Edge (works offline), or rebui
 ```zsh
 python3 -I tools/dashboard/v2/build.py . results/nest/nest_dashboard_artifact.html
 cp results/nest/nest_dashboard_artifact_local.html results/nest/NEST_Dashboard.html
+```
+
+For Cloudflare Workers, build from the repo root. `wrangler.jsonc` serves static assets from `./dist`.
+```bash
+python3 -I tools/dashboard/v2/build.py . dist/nest_v2.html && cp dist/nest_v2_local.html dist/index.html
 ```
 
 ### 2. Run Tests
