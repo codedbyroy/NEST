@@ -196,6 +196,13 @@ const MOCK = () => {
   const twinErrors = errs.length;
   await E(x => { document.querySelector("#hwTwinFrame").onload(); __send(JSON.stringify(x) + "\n"); }, frame); await wait(200);
   ok("twin telemetry causes no page errors", errs.length === twinErrors);
+  const twin = p.frameLocator("#hwTwinFrame");
+  ok("RGB camera button exists", await twin.getByRole("button", { name: "RGB", exact: true }).count() === 1);
+  for (const [values, expected] of [[{ p: 1, lamp: 1, alert: 0 }, "RGB · White"], [{ p: 1, lamp: 1, alert: 1 }, "RGB · Red"], [{ p: 0, lamp: 0, alert: 0 }, "RGB · Off"]]) {
+    await E(x => __send(JSON.stringify(x) + "\n"), { ...frame, ...values }); await wait(300);
+    ok("twin updates " + expected, await twin.locator("#rgbState").textContent() === expected && errs.length === twinErrors);
+  }
+
   const hardwareText = await txt("#view");
   ok("live algorithm explained", /Algo: Fan = PIR motion \+ timer · Light = LDR \(primary\) \+ PIR · ML = offline/.test(hardwareText));
   await E(x => __send(JSON.stringify({ ...x, lamp: 1 }) + "\n"), frame); await wait(200);
