@@ -15,7 +15,7 @@ html = (rd("tools", "dashboard", "v2", "template.html")
         .replace("/*__COST__*/", rd("tools", "dashboard", "v2", "cost.js"))
         .replace("/*__UI__*/", rd("tools", "dashboard", "v2", "ui.js")))
 assert "/*__" not in html, "unreplaced placeholder"
-out_dir = os.path.dirname(out) or "."
+out_dir = os.path.dirname(os.path.abspath(out))
 os.makedirs(out_dir, exist_ok=True)
 for name in ("NEST.html", "NEST.glb", "THREE-LICENSE.txt"):
     shutil.copy2(os.path.join(root, "tools", "dashboard", "v2", "twin3d", name), out_dir)
