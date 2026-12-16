@@ -16,7 +16,7 @@
     page: "overview", day: 0, min: 10 * 60 + 20, playing: true, speed: 5,
     A: { ...S.DEFAULT_ASSUMPTIONS }, ovr: {}, ovrV: 0, ovrLog: [], occOv: {}, occV: 0,
     floor: "1", room: "DKM-104", metric: "occ", scope: "all", sortK: "saved", sortD: -1,
-    ctlFloor: "1", ctlOnlyWaste: false, hwRoom: "", live: null, liveMsg: "", energySpan: "full",
+    ctlFloor: "1", ctlOnlyWaste: false, hwRoom: "DKM-203", live: null, liveMsg: "", energySpan: "full",
   };
   try { const a = JSON.parse(localStorage.getItem("pn_dash_A") || "null"); if (a) Object.assign(st.A, a); } catch (e) {}
   const saveA = () => { try { localStorage.setItem("pn_dash_A", JSON.stringify(st.A)); } catch (e) {} };
@@ -321,7 +321,7 @@
     return me.done;
   }
   function finalizePort(me) {
-    if (link === me) st.hwRoom = '';
+    if (link === me) st.hwRoom = 'DKM-203';
     if (me.finalized) return me.finalizeP;
     me.finalized = true;
     me.finalizeP = (async () => {
@@ -428,7 +428,7 @@
     return error;
   }
   async function disconnectSerial() {
-    st.hwRoom = '';
+    st.hwRoom = 'DKM-203';
     const me = link; if (!me) { if (connecting) cancelConnect = true; if (st.live) { st.live = null; emit(); } return; }
     if (me.disconnecting) return me.disconnecting;
     me.disconnecting = (async () => {

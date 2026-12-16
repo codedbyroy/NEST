@@ -172,18 +172,26 @@ const MOCK = () => {
 
   /* ---------------- JSON hardware monitor ---------------- */
   await p.goto(URL + "#hardware"); await wait(300);
-  await p.selectOption("#physicalRoom", { index: 1 }); await p.click("#hwConnect"); await wait(200);
+  await p.click("#hwConnect"); await wait(200);
   const frame = { nest: 1, t: 24, h: 60, l: 123, dark: 1, p: 1, q: 0, occupied: 1, idle: 1, timeout: 30, lead: 2, fan: 1, warn: 0, lamp: 0, m: "A", lm: "U", alert: 0, dht: "ok", oled: "ACK 0x3c SDA 21 SCL 22", warning_pattern: "G33", warning_step: 0, song: 0, step: 0, pad: [0, 0, 0, 0, 0] };
   await E(x => __send(JSON.stringify(x) + "\n"), frame); await wait(200);
   ok("JSON frame renders and enables commands", /24 °C/.test(await txt("#hardwareData")) && await p.isEnabled('[data-command="A"]'));
+  ok("default room and hardware cards", await p.inputValue("#physicalRoom") === "DKM-203" && await p.locator(".hwkpi svg").count() === 4 && await p.locator(".hwctl progress").count() === 1);
+  ok("buzzer idle rules", await p.isEnabled('[data-command="B"]') && await p.isEnabled('[data-command="R"]') && await p.isEnabled('[data-command="T"]') && await p.isDisabled('[data-command="S"]'));
+  await E(x => __send(JSON.stringify({ ...x, warn: 1, song: 1 }) + "\n"), frame); await wait(200);
+  ok("buzzer warning rules", await p.isDisabled('[data-command="B"]') && await p.isDisabled('[data-command="R"]') && await p.isDisabled('[data-command="T"]') && await p.isEnabled('[data-command="S"]'));
+  await E(x => __send(JSON.stringify(x) + "\n"), frame); await wait(200);
   ok("real diagnostics render", /Pad: 0,0,0,0,0/.test(await txt("#hardwareData")) && /G33/.test(await txt("#hardwareData")) && /ACK 0x3c SDA 21 SCL 22/.test(await txt("#hardwareData")));
   ok("active modes highlighted", await p.getAttribute('[data-command="A"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="P"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="U"]', 'aria-pressed') === 'true' && await p.getAttribute('[data-command="N"]', 'aria-pressed') === 'false' && await p.locator('[data-command="P"]').evaluate(e => e.classList.contains('btnp')));
   await p.selectOption("#physicalRoom", "");
   ok("room selection hint shown", /Select a physical room above to enable Fan, Light, and Buzzer controls\./.test(await txt("#hardwareData")));
-  await p.selectOption("#physicalRoom", { index: 1 });
+  ok("cleared room disables controls", await p.isDisabled('[data-command="A"]'));
+  await p.selectOption("#physicalRoom", "DKM-203");
+  await wait(200);
+  ok("room restores controls", await p.isEnabled('[data-command="A"]'));
   await p.click('[data-command="A"]');
   await E(x => { const t = JSON.stringify(x); __send(t.slice(0, 12)); __send(t.slice(12) + "\n" + JSON.stringify({ ...x, t: null, h: null }) + "\n"); }, frame); await wait(200);
-  ok("split and multiple JSON frames preserve history and null climate", await E(() => PNM.st.live.history.length === 3) && /No data/.test(await txt("#hardwareData")));
+  ok("split and multiple JSON frames preserve history and null climate", await E(() => PNM.st.live.history.length === 5) && /No data/.test(await txt("#hardwareData")));
   await wait(1500); ok("heartbeat and command bytes written", await E(() => __serial.writes.includes(75) && __serial.writes.includes(65)));
   await wait(1100); const before = await E(() => __serial.writes.length); await wait(1600);
   ok("stale JSON disables controls and stops heartbeat", await p.isDisabled('[data-command="A"]') && await E(() => __serial.writes.length) === before);
@@ -203,7 +211,7 @@ const MOCK = () => {
 
   /* ---------------- phone width ---------------- */
   const m = await b.newPage({ viewport: { width: 390, height: 844 } }); m.on("pageerror", (e) => errs.push(e.message));
-  for (const pg of ["savings", "building", "sources", "insights"]) { await m.goto(URL + "#" + pg); await m.waitForTimeout(pg === "insights" || pg === "savings" ? 3500 : 700); const sw = await m.evaluate(() => document.documentElement.scrollWidth); ok(`390px ${pg}: no horizontal page scroll`, sw <= 390, sw); }
+  for (const pg of ["savings", "building", "sources", "insights", "hardware"]) { await m.goto(URL + "#" + pg); await m.waitForTimeout(pg === "insights" || pg === "savings" ? 3500 : 700); const sw = await m.evaluate(() => document.documentElement.scrollWidth); ok(`390px ${pg}: no horizontal page scroll`, sw <= 390, sw); }
   await m.close();
   console.log(R.join("\n")); const F = R.filter((x) => x.startsWith("FAIL")).length; console.log("CHECKS", R.length, "FAILS", F, "| page errors", JSON.stringify(errs));
   await b.close(); process.exit(F || errs.length ? 1 : 0);
