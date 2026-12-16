@@ -16,7 +16,7 @@
     page: "overview", day: 0, min: 10 * 60 + 20, playing: true, speed: 5,
     A: { ...S.DEFAULT_ASSUMPTIONS }, ovr: {}, ovrV: 0, ovrLog: [], occOv: {}, occV: 0,
     floor: "1", room: "DKM-104", metric: "occ", scope: "all", sortK: "saved", sortD: -1,
-    ctlFloor: "1", ctlOnlyWaste: false, live: null, liveMsg: "", energySpan: "full",
+    ctlFloor: "1", ctlOnlyWaste: false, hwRoom: "", live: null, liveMsg: "", energySpan: "full",
   };
   try { const a = JSON.parse(localStorage.getItem("pn_dash_A") || "null"); if (a) Object.assign(st.A, a); } catch (e) {}
   const saveA = () => { try { localStorage.setItem("pn_dash_A", JSON.stringify(st.A)); } catch (e) {} };
@@ -162,7 +162,7 @@
      115200 baud) and never writes to the port, so it cannot switch anything. The twin uses the
      board's values only while valid L lines keep arriving; otherwise it falls back to the simulation. */
   const LOCAL = (() => { try { return window.self === window.top; } catch (e) { return false; } })();
-  const SER = { BAUD: 115200, STALE_MS: 25000, WAIT_HINT_MS: 15000, LOG_N: 24, MAX_LINE: 240 };
+  const SER = { BAUD: 115200, STALE_MS: 25000, JSON_STALE_MS: 2000, WAIT_HINT_MS: 15000, LOG_N: 24, MAX_LINE: 4096 };
   const USB_VENDOR = { 0x10c4: "Silicon Labs CP210x", 0x1a86: "WCH CH340 / CH9102", 0x0403: "FTDI", 0x303a: "Espressif native USB" };
   const listeners = new Set();
   const emit = () => listeners.forEach((f) => { try { f(); } catch (e) {} });
@@ -175,6 +175,14 @@
     if (!l) return { type: "empty" };
     if (l.length > SER.MAX_LINE) return { type: "bad", why: "line longer than " + SER.MAX_LINE + " characters" };
     if (/[\uFFFD\x00-\x08\x0e-\x1f]/.test(l)) return { type: "garbled", why: "unreadable bytes" };
+    if (l[0] === "{") {
+      try {
+        const v = JSON.parse(l), nums = ["l", "p", "q", "idle", "fan", "warn", "timeout", "lead", "lamp", "dark", "occupied", "alert"];
+        const diag = ["dht", "oled", "warning_pattern", "warning_step", "song", "step", "pad"];
+        if (v.nest !== 1 || !["A", "F", "M"].includes(v.m) || !["U", "W", "X"].includes(v.lm) || !nums.every(k => typeof v[k] === "number" && Number.isFinite(v[k])) || !["t", "h"].every(k => v[k] === null || (typeof v[k] === "number" && Number.isFinite(v[k]))) || !diag.every(k => Object.hasOwn(v, k) && ["number", "string", "boolean"].includes(typeof v[k]))) return { type: "bad", why: "invalid JSON telemetry" };
+        return { type: "JSON", value: v };
+      } catch (e) { return { type: "bad", why: "invalid JSON telemetry" }; }
+    }
     if (l[0] === "#") { const m = /^# profile=(room|bench)$/.exec(l); return m ? { type: "profile", profile: m[1] } : { type: "comment" }; }
     const f = l.split(","), tag = f[0];
     if (!["L", "P", "S", "B", "E"].includes(tag)) return { type: "other" };
@@ -211,37 +219,38 @@
     return { type: "E", t, ch: +f[2], ev: f[3] };
   }
   const freshLive = (info) => ({ state: "connecting", zi: S.HW_ZONE, L: null, win: new Array(30).fill(0), pir: null, profile: null, dry: null, env: null,
-    lastMs: 0, lastAnyMs: 0, openedMs: Date.now(), nodeMs: -1, restarts: 0, lines: 0, valid: 0, bad: 0, garbled: 0, other: 0, lastBad: null, err: null, log: [], info: info || "",
+    lastMs: 0, lastJsonMs: 0, lastCsvMs: 0, proto: null, lastAnyMs: 0, openedMs: Date.now(), nodeMs: -1, restarts: 0, lines: 0, valid: 0, bad: 0, garbled: 0, other: 0, lastBad: null, err: null, log: [], history: [], info: info || "",
     confirm: 0, pulses: 0 }); // confirm = consecutive L lines with an advancing node clock; pulses = motion seen by the board
   function ingestLine(raw) {
     const L = st.live; if (!L) return null;
     const q = parseSerialLine(raw); if (q.type === "empty") return q;
     const now = Date.now(); L.lines++; L.lastAnyMs = now;
-    const okT = ["L", "P", "S", "B", "E"].includes(q.type);
-    L.log.push({ at: now, line: String(raw).replace(/\r+$/, "").slice(0, 160), cls: okT || q.type === "profile" ? "ok" : q.type === "bad" || q.type === "garbled" ? "bad" : "" });
+    const okT = ["L", "P", "S", "B", "E", "JSON"].includes(q.type);
+    L.log.push({ at: now, line: String(raw).replace(/\r+$/, "").slice(0, SER.MAX_LINE), cls: okT || q.type === "profile" ? "ok" : q.type === "bad" || q.type === "garbled" ? "bad" : "" });
     if (L.log.length > SER.LOG_N) L.log.shift();
     if (q.type === "bad") { L.bad++; L.lastBad = { line: String(raw).slice(0, 120), why: q.why }; emit(); return q; }
     if (q.type === "garbled") { L.garbled++; emit(); return q; }
     if (q.type === "other" || q.type === "comment") { L.other++; return q; }
     if (q.type === "profile") { L.profile = q.profile; emit(); return q; }
     L.valid++;
+    if (q.type === "JSON") { L.proto = "json"; L.lastJsonMs = now; L.json = { ...q.value, receivedUtc: new Date(now).toISOString() }; L.history.push({ receivedUtc: L.json.receivedUtc, frame: { ...q.value } }); if (L.history.length > 500) L.history.shift(); L.lastMs = now; L.state = "receiving"; L.err = null; emit(); return q; }
     // node restart: a boot line after data, or the node clock going backwards
     if ((q.type === "B" && L.nodeMs >= 0) || (q.t !== undefined && L.nodeMs >= 0 && q.t + 1000 < L.nodeMs)) { L.restarts++; L.win.fill(0); L.L = null; L.confirm = 0; if (L.state === "receiving") L.state = "waiting"; }
     if (q.t !== undefined) L.nodeMs = q.t;
     if (q.type === "B") L.dry = q.dry;
     else if (q.type === "P") { if (L.pir && ((q.pir[0] && !L.pir[0]) || (q.pir[1] && !L.pir[1]))) L.pulses++; else if (!L.pir && (q.pir[0] || q.pir[1])) L.pulses++; L.pir = q.pir; }
     else if (q.type === "S") L.env = { T: q.T, RH: q.RH, tzFresh: q.tzFresh, dhtErr: q.dhtErr, at: now };
-    else if (q.type === "L") { L.confirm = L.L && q.t > L.L.t ? L.confirm + 1 : 1; if (q.act) L.pulses++; L.win.shift(); L.win.push(q.act ? 1 : 0); L.L = q; L.lastMs = now; L.state = "receiving"; L.err = null; }
+    else if (q.type === "L") { L.proto = "csv"; L.lastCsvMs = now; L.confirm = L.L && q.t > L.L.t ? L.confirm + 1 : 1; if (q.act) L.pulses++; L.win.shift(); L.win.push(q.act ? 1 : 0); L.L = q; L.lastMs = now; L.state = "receiving"; L.err = null; }
     emit(); return q;
   }
-  // receiving -> stale when no valid L line for STALE_MS (the node prints one every 10 s slot)
+  // Mark stale only when neither telemetry stream is fresh.
   function checkStale() {
     const L = st.live; if (!L || !link) return;
-    if (L.state === "receiving" && Date.now() - L.lastMs > SER.STALE_MS) L.state = "stale";
+    if (L.state === "receiving" && !(L.json && L.lastJsonMs && Date.now() - L.lastJsonMs < SER.JSON_STALE_MS) && !(L.L && L.lastCsvMs && Date.now() - L.lastCsvMs < SER.STALE_MS)) L.state = "stale";
     emit(); // also refreshes the "last line Xs ago" text once a second
   }
-  const liveOK = () => (st.live && st.live.state === "receiving" && st.live.L ? st.live : null);
-  let link = null, serialHooked = false;
+  const liveOK = () => (st.live && st.live.state === "receiving" && st.live.L && st.live.lastCsvMs && Date.now() - st.live.lastCsvMs < SER.STALE_MS ? st.live : null);
+  let link = null, connecting = false, cancelConnect = false, serialHooked = false;
   function serialSupport() { if (typeof navigator === "undefined" || !navigator.serial) return "unsupported"; if (!LOCAL) return "blocked"; return "ok"; }
   function friendly(e, phase) {
     const n = (e && e.name) || "", m = (e && e.message) || String(e);
@@ -254,17 +263,40 @@
   }
   async function connectSerial() {
     const sup = serialSupport();
-    if (sup !== "ok" || link) return;
+    if (sup !== "ok" || link || connecting) return;
+    connecting = true; cancelConnect = false;
     if (!serialHooked) { serialHooked = true; try { navigator.serial.addEventListener("disconnect", (ev) => { if (link && ev.target === link.port) { link.unplugged = true; } }); } catch (e) {} }
     let port;
     try { port = await navigator.serial.requestPort(); }
-    catch (e) { const f = friendly(e, "pick"); st.live = f.cancel ? null : { ...freshLive(), state: "error", err: f.msg }; st.liveMsg = f.cancel ? f.msg : ""; emit(); return; }
+    catch (e) { connecting = false; if (cancelConnect) { st.live = null; st.liveMsg = "Disconnected. The port is closed."; emit(); return; } const f = friendly(e, "pick"); st.live = f.cancel ? null : { ...freshLive(), state: "error", err: f.msg }; st.liveMsg = f.cancel ? f.msg : ""; emit(); return; }
+    if (cancelConnect) { connecting = false; st.live = null; st.liveMsg = "Disconnected. The port is closed."; emit(); return; }
     let info = ""; try { const i = port.getInfo ? port.getInfo() : {}; if (i.usbVendorId !== undefined) info = `USB ${i.usbVendorId.toString(16).padStart(4, "0")}:${(i.usbProductId || 0).toString(16).padStart(4, "0")}${USB_VENDOR[i.usbVendorId] ? " · " + USB_VENDOR[i.usbVendorId] : ""}`; } catch (e) {}
     st.liveMsg = ""; st.live = freshLive(info); emit();
     try { await port.open({ baudRate: SER.BAUD }); }
-    catch (e) { st.live.state = "error"; st.live.err = friendly(e, "open").msg; emit(); return; }
+    catch (e) { connecting = false; if (cancelConnect || !st.live) { st.live = null; st.liveMsg = "Disconnected. The port is closed."; emit(); return; } st.live.state = "error"; st.live.err = friendly(e, "open").msg; emit(); return; }
+    if (cancelConnect) {
+      const me = (link = { port, reader: null, keep: false, closing: true, finished: false });
+      let closeTimeout;
+      try {
+        const closeP = Promise.resolve(port.close());
+        closeP.then(() => {
+          if (link === me && me.closeErr) {
+            me.closeErr = null; link = null; st.live = null; st.liveMsg = "Disconnected. The port is closed."; emit();
+          }
+        }, () => {});
+        await Promise.race([closeP, new Promise((_, reject) => { closeTimeout = setTimeout(() => reject(new Error("port close failed/timed out")), 500); })]);
+        if (link === me) link = null;
+        st.live = null; st.liveMsg = "Disconnected. The port is closed.";
+      } catch (e) {
+        me.closeErr = (e && e.message) || "port close failed/timed out";
+        st.live = { ...freshLive(), state: "error", err: me.closeErr }; st.liveMsg = me.closeErr;
+      } finally { clearTimeout(closeTimeout); me.finished = true; connecting = false; }
+      emit(); return;
+    }
     st.live.state = "waiting"; st.live.openedMs = Date.now();
-    const me = (link = { port, reader: null, keep: true, unplugged: false, timer: setInterval(checkStale, 1000) });
+    const me = (link = { port, reader: null, keep: true, closing: false, unplugged: false, writeError: null, controlled: false, shutdownSent: false, timer: setInterval(checkStale, 250), writer: null, queue: Promise.resolve(), heartbeat: null });
+    connecting = false;
+    me.heartbeat = setInterval(() => { if (st.hwRoom) sendSerial("K"); }, 1500);
     emit();
     me.done = (async () => {
       const dec = new TextDecoder(); let buf = "", fatal = null;
@@ -272,7 +304,7 @@
         me.reader = port.readable.getReader();
         try {
           for (;;) {
-            const { value, done } = await me.reader.read(); if (done) break;
+            const { value, done } = await me.reader.read(); if (done || !me.keep || link !== me) break;
             buf += dec.decode(value, { stream: true });
             let i; while ((i = buf.indexOf("\n")) >= 0) { ingestLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
             if (buf.length > 4 * SER.MAX_LINE) { ingestLine(buf); buf = ""; } // no newline for a long time: flag it, drop it
@@ -283,24 +315,148 @@
           else if (st.live) { st.live.garbled++; emit(); }
         } finally { try { me.reader.releaseLock(); } catch (e) {} me.reader = null; }
       }
-      clearInterval(me.timer);
-      try { await port.close(); } catch (e) {}
-      if (link === me) link = null;
-      if (fatal || me.unplugged) { if (st.live) { st.live.state = "error"; st.live.err = friendly(fatal || { name: "NetworkError", message: "device disconnected" }, "read").msg; } }
-      else st.live = null;
-      emit();
+      me.fatal = fatal;
+      await finalizePort(me);
     })();
     return me.done;
   }
+  function finalizePort(me) {
+    if (link === me) st.hwRoom = '';
+    if (me.finalized) return me.finalizeP;
+    me.finalized = true;
+    me.finalizeP = (async () => {
+      if (me.shutdownP) await me.shutdownP;
+      try { if (me.reader) me.reader.releaseLock(); } catch (e) {}
+      clearInterval(me.timer); clearInterval(me.heartbeat);
+      if (me.controlled && !me.shutdownSent && !me.closing) {
+        const error = me.port.writable ? await shutdownWrite(me) : "port is not writable";
+        if (error) me.shutdownErr = "Failed to send shutdown command F: " + error;
+      }
+      let writeTimedOut = false;
+      await Promise.race([me.queue, new Promise((resolve) => setTimeout(() => { writeTimedOut = true; resolve(); }, 500))]);
+      if (me.writer) { if (writeTimedOut) { try { await Promise.race([me.writer.abort(), new Promise(r => setTimeout(r, 200))]); } catch (e) {} } try { me.writer.releaseLock(); } catch (e) {} me.writer = null; }
+      let closeTimeout;
+      try {
+        const closeP = Promise.resolve(me.port.close());
+        closeP.then(() => {
+          if (link === me && me.closeErr) {
+            me.closeErr = null; link = null;
+            if (st.live && st.live.state === "error") { st.live = null; st.liveMsg = me.shutdownErr || "Disconnected. The port is closed."; }
+            emit();
+          }
+        }, () => {});
+        await Promise.race([closeP, new Promise((_, reject) => { closeTimeout = setTimeout(() => reject(new Error("port close failed/timed out")), 500); })]);
+      }
+      catch (e) { me.closeErr = (e && e.message) || "port close failed/timed out"; }
+      finally { clearTimeout(closeTimeout); }
+      me.finished = true;
+      if (me.closeErr || me.shutdownErr) { const err = [me.shutdownErr, me.closeErr].filter(Boolean).join('; '); st.liveMsg = err; if (st.live) { st.live.state = "error"; st.live.err = err; } }
+      if (link === me && !me.closeErr) link = null;
+      if (me.closeErr) { /* Keep the link until the port closes. */ }
+      else if (me.fatal || me.unplugged || me.writeError) { if (st.live) { st.live.state = "error"; st.live.err = me.writeError || friendly(me.fatal || { name: "NetworkError", message: "device disconnected" }, "read").msg; } }
+      else if (!me.shutdownErr) st.live = null;
+      emit();
+    })();
+    return me.finalizeP;
+  }
+  function sendSerial(cmd) {
+    const me = link, L = st.live;
+    if (!me || !me.keep || me.closing || me.roomShutdownPending || !st.hwRoom || !L || !L.json || !L.lastJsonMs || Date.now() - L.lastJsonMs >= SER.JSON_STALE_MS || !/^[KNPAMFUWXBRTS]$/.test(cmd)) return Promise.resolve(false);
+    const roomAtQueue = st.hwRoom;
+    me.queue = me.queue.then(async () => {
+      if (st.hwRoom !== roomAtQueue || !me.keep || me.closing || !st.hwRoom || !st.live || !st.live.json || !st.live.lastJsonMs || Date.now() - st.live.lastJsonMs >= SER.JSON_STALE_MS) return false;
+      if (!me.writer) me.writer = me.port.writable.getWriter();
+      me.controlled = true;
+      let timer, timedOut = false;
+      const writeP = me.writer.write(new TextEncoder().encode(cmd));
+      try {
+        await Promise.race([
+          writeP,
+          new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; reject(new Error('serial write timed out')); }, 1000); }),
+        ]);
+      } catch (e) {
+        if (timedOut) {
+          try { await Promise.race([me.writer.abort(), new Promise(r => setTimeout(r, 200))]); } catch (abortError) {}
+          await Promise.race([writeP.catch(() => {}), new Promise(r => setTimeout(r, 200))]);
+          try { me.writer.releaseLock(); } catch (releaseError) {}
+          me.writer = null;
+          me.queue = Promise.resolve();
+        }
+        setTimeout(() => { if (link === me) disconnectSerial(); }, 0);
+        throw e;
+      } finally { clearTimeout(timer); }
+      return true;
+    }).catch((e) => {
+      if (me.keep) {
+        me.writeError = friendly(e, "write").msg; me.keep = false; clearInterval(me.heartbeat); setTimeout(() => { if (link === me) disconnectSerial(); }, 0);
+        if (st.live) { st.live.state = "error"; st.live.err = me.writeError; }
+        emit();
+      }
+      return false;
+    });
+    return me.queue;
+  }
+  function setHwRoom(roomId) {
+    const prevRoom = st.hwRoom, nextRoom = roomId || "";
+    st.hwRoom = nextRoom; emit();
+    const me = link;
+    if (!prevRoom || prevRoom === nextRoom || !me || !me.controlled || me.closing) return;
+    if (me.roomShutdownPending) return;
+    me.roomShutdownPending = true;
+    emit();
+    let timedOut = false, timeout;
+    const write = me.queue.then(async () => {
+      if (timedOut) return;
+      if (!me.writer) me.writer = me.port.writable.getWriter();
+      await me.writer.write(new TextEncoder().encode("F"));
+    });
+    me.queue = write.catch(() => {});
+    Promise.race([write, new Promise((_, reject) => { timeout = setTimeout(() => { timedOut = true; reject(new Error("write timed out")); }, 500); })])
+      .catch((e) => { st.liveMsg = "Failed to send shutdown command F: " + ((e && e.message) || String(e)); me.writeError = st.liveMsg; me.shutdownSent = true; if (st.live) { st.live.state = "error"; st.live.err = me.writeError; } if (timedOut) { try { if (me.writer) Promise.resolve(me.writer.abort()).catch(() => {}); } catch (abortError) {} } disconnectSerial().catch(() => {}); emit(); })
+      .finally(() => { clearTimeout(timeout); me.roomShutdownPending = false; emit(); });
+  }
+  async function shutdownWrite(me) {
+    let error = null, timedOut = false, timeout;
+    me.shutdownSent = true;
+    me.queue = me.queue.then(async () => {
+      if (timedOut) return;
+      if (!me.writer) me.writer = me.port.writable.getWriter();
+      await me.writer.write(new TextEncoder().encode("F"));
+    }).catch((e) => { if (!timedOut) error = (e && e.message) || String(e); });
+    await Promise.race([me.queue, new Promise((resolve) => { timeout = setTimeout(() => { timedOut = true; error = "shutdown write timed out"; resolve(); }, 500); })]);
+    clearTimeout(timeout);
+    return error;
+  }
   async function disconnectSerial() {
-    const me = link; if (!me) { if (st.live) { st.live = null; emit(); } return; }
+    st.hwRoom = '';
+    const me = link; if (!me) { if (connecting) cancelConnect = true; if (st.live) { st.live = null; emit(); } return; }
+    if (me.disconnecting) return me.disconnecting;
+    me.disconnecting = (async () => {
+    if (me.finished && me.closeErr) {
+      let timeout;
+      try { await Promise.race([me.port.close(), new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("port close failed/timed out")), 500); })]); me.closeErr = null; if (link === me) link = null; st.live = null; st.liveMsg = me.shutdownErr || "Disconnected. The port is closed."; }
+      catch (e) { me.closeErr = (e && e.message) || "port close failed/timed out"; st.liveMsg = [me.shutdownErr, me.closeErr].filter(Boolean).join('; '); if (st.live) { st.live.state = "error"; st.live.err = st.liveMsg; } }
+      finally { clearTimeout(timeout); emit(); }
+      return;
+    }
+    me.closing = true; clearInterval(me.heartbeat);
+    if (me.controlled && !me.shutdownSent) {
+      const error = me.port.writable ? await (me.shutdownP = shutdownWrite(me)) : "port is not writable";
+      if (error) me.shutdownErr = "Failed to send shutdown command F: " + error;
+    }
     me.keep = false;
-    try { if (me.reader) await me.reader.cancel(); } catch (e) {}
-    try { await me.done; } catch (e) {}
-    st.live = null; st.liveMsg = "Disconnected. The port is closed."; emit();
+    let cancelTimedOut = false, cancelTimeout;
+    try { if (me.reader) await Promise.race([me.reader.cancel(), new Promise((resolve) => { cancelTimeout = setTimeout(() => { cancelTimedOut = true; resolve(); }, 500); })]); } catch (e) {} finally { clearTimeout(cancelTimeout); }
+    if (cancelTimedOut) { try { if (me.reader) me.reader.releaseLock(); } catch (e) {} }
+    let doneTimeout, doneTimedOut = false;
+    try { await Promise.race([me.done, new Promise((resolve) => { doneTimeout = setTimeout(() => { doneTimedOut = true; resolve(); }, 500); })]); } catch (e) {} finally { clearTimeout(doneTimeout); }
+    if (doneTimedOut) await finalizePort(me);
+    if (!link && !connecting) { st.liveMsg = [me.shutdownErr, me.closeErr, me.writeError].filter(Boolean).join('; ') || "Disconnected. The port is closed."; if (me.shutdownErr && st.live) { st.live.state = "error"; st.live.err = st.liveMsg; } else st.live = null; emit(); }
+    })();
+    try { return await me.disconnecting; } finally { me.disconnecting = null; }
   }
   const clearLiveError = () => { if (st.live && st.live.state === "error" && !link) { st.live = null; emit(); } };
-  try { window.addEventListener("pagehide", () => { if (link) { link.keep = false; try { link.reader && link.reader.cancel(); } catch (e) {} } }); } catch (e) {}
+  try { window.addEventListener("pagehide", () => { if (link || connecting) disconnectSerial().catch(() => {}); }); } catch (e) {}
 
   /* ---------------- reports (async, yields between days) ---------------- */
   const repCache = new Map();
@@ -382,7 +538,8 @@
     data, get SIM() { return SIM; }, get SUP() { return SUP; }, get D() { return D; },
     events, eventsUpTo, slotNow, bktNow, baseKey, baseName, ovrAt, circ, zoneNow, zoneKW, plugKW, wasteNow, presence, snapshot,
     setMode, modeOf, logOvr, bulk, scenarioHalf, zoneOcc,
-    SER, serialSupport, connectSerial, disconnectSerial, clearLiveError, parseSerialLine, ingestLine, liveOK, freshLive, onLive: (f) => listeners.add(f),
+    SER, serialSupport, connectSerial, disconnectSerial, sendSerial, setHwRoom, clearLiveError, parseSerialLine, ingestLine, liveOK, freshLive, onLive: (f) => listeners.add(f),
+    canControlSerial: () => !!(st.hwRoom && link && !link.closing && !link.roomShutdownPending && st.live && st.live.json && st.live.state === 'receiving' && st.live.lastJsonMs && Date.now() - st.live.lastJsonMs < SER.JSON_STALE_MS),
     billEstimate, BILL,
     computeReport, csvText,
   };

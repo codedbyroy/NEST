@@ -88,7 +88,7 @@ const zi = M.S.HW_ZONE; M.data();
 let zn = M.zoneNow(zi); ok("twin back zone uses board data while receiving", zn.live === true && zn.n === 1);
 M.ingestLine("L,20400,0,1,393,0,0,0,9,0,0,0,0,0,0,0,0");
 ok("invalid L counted, last valid kept", M.st.live.bad === 1 && M.st.live.L.t === 10400 && /s3/.test(M.st.live.lastBad.why), M.st.live.lastBad.why);
-M.st.live.lastMs = Date.now() - 30000; M.st.live.state = "stale"; // what checkStale does after 25 s
+M.st.live.lastCsvMs = Date.now() - 30000; M.st.live.state = "stale"; // what checkStale does after 25 s
 zn = M.zoneNow(zi); ok("stale data not used by the twin", !zn.live && M.liveOK() === null);
 M.ingestLine("L,30400,0,1,393,0,0,0,2,0,0,0,0,10,10,10,0");
 ok("new valid L after stale -> receiving", M.st.live.state === "receiving");

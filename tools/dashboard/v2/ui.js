@@ -252,11 +252,12 @@ function daySeries() {
 const PAGES = [
   { id: "overview", label: "Overview", icon: "overview" }, { id: "building", label: "Building", icon: "building" }, { id: "energy", label: "Energy", icon: "energy" },
   { id: "sources", label: "Sources", icon: "sun" }, { id: "controls", label: "Controls", icon: "controls" }, { id: "insights", label: "Insights", icon: "insights" },
+  { id: "hardware", label: "Hardware", icon: "usb" },
   { id: "savings", label: "Savings & cost", short: "Savings", icon: "rupee" },
 ];
 // the savings page mixes no simulation controls into its estimates: the bar hides them there
 const EST_PAGES = new Set(["savings"]);
-const LEGACY = { map: "building", twin: "building", hardware: "building", consumption: "energy", control: "controls", reports: "insights", estimate: "savings", bill: "savings", cost: "savings", planner: "savings", deployment: "savings", campus: "savings", present: "overview", faculty: "overview" };
+const LEGACY = { map: "building", twin: "building", consumption: "energy", control: "controls", reports: "insights", estimate: "savings", bill: "savings", cost: "savings", planner: "savings", deployment: "savings", campus: "savings", present: "overview", faculty: "overview" };
 const navBtn = (p, tab) => `<button type="button" data-page="${p.id}">${ic(p.icon)}<span>${tab && p.short ? p.short : p.label}</span></button>`;
 $("nav").innerHTML = PAGES.map((p) => navBtn(p)).join("");
 $("tabbar").innerHTML = PAGES.map((p) => navBtn(p, true)).join("");
@@ -316,12 +317,18 @@ function hwStatus() {
   if (!L) return { key: "off", dot: "", side: "Hardware: not linked", title: "Not linked", sub: "Every device on these pages is simulated." };
   if (L.state === "connecting") return { key: "connecting", dot: "wait", side: "ESP32: opening port", title: "Opening the port…", sub: "Chrome or Edge is opening the serial port at " + M.SER.BAUD + " baud." };
   if (L.state === "waiting") return { key: "waiting", dot: "wait", side: "ESP32: waiting for data", title: "Connected · waiting for valid data", sub: `Port open ${ago(L.openedMs)}. ${L.lines ? L.lines + " line(s) received, none of them a valid L line yet." : "Nothing received yet."}` };
-  if (L.state === "receiving" && L.confirm < 2) return { key: "receiving1", dot: "live", side: "ESP32: receiving data", title: "Receiving telemetry · confirming", sub: `1 valid L line so far (${ago(L.lastMs)} ago). The next one, about 10 s later with an advancing node clock, confirms the readings are updating.` };
-  if (L.state === "receiving") return { key: "receiving", dot: "live", side: "ESP32: receiving data", title: "Receiving valid telemetry", sub: `Readings updating: ${L.confirm} consecutive L lines · last ${ago(L.lastMs)} ago · node clock ${fmtDur(L.nodeMs / 1000)}` };
-  if (L.state === "stale") return { key: "stale", dot: "wait", side: "ESP32: data stale", title: "Data stale", sub: `No valid L line for ${ago(L.lastMs)} (one is expected every 10 s). The twin is back on simulated values.` };
+  if (L.state === "receiving" || L.state === "stale") {
+    if (L.json && L.lastJsonMs && now - L.lastJsonMs < M.SER.JSON_STALE_MS) return { key: "receiving", dot: "live", side: "ESP32: receiving data", title: "Receiving JSON telemetry", sub: `Last frame ${ago(L.lastJsonMs)} ago.` };
+    if (L.L && L.lastCsvMs && now - L.lastCsvMs < M.SER.STALE_MS) {
+      if (L.confirm < 2) return { key: "receiving1", dot: "live", side: "ESP32: receiving data", title: "Receiving telemetry · confirming", sub: `1 valid L line so far (${ago(L.lastMs)} ago). The next one, about 10 s later with an advancing node clock, confirms the readings are updating.` };
+      return { key: "receiving", dot: "live", side: "ESP32: receiving data", title: "Receiving valid telemetry", sub: `Readings updating: ${L.confirm} consecutive L lines · last ${ago(L.lastMs)} ago · node clock ${fmtDur(L.nodeMs / 1000)}` };
+    }
+    if (L.json) return { key: "stale", dot: "wait", side: "ESP32: data stale", title: "Data stale", sub: `No JSON frame for ${ago(L.lastJsonMs)}. Controls are disabled.` };
+    return { key: "stale", dot: "wait", side: "ESP32: data stale", title: "Data stale", sub: `No valid L line for ${ago(L.lastMs)} (one is expected every 10 s). The twin is back on simulated values.` };
+  }
   return { key: "error", dot: "err", side: "ESP32: connection error", title: "Connection error", sub: L.err || "Unknown error." };
 }
-$("hwLine").addEventListener("click", () => { if (st.page === "building" && cur && cur.openHw) cur.openHw(); else location.hash = "hardware"; });
+$("hwLine").addEventListener("click", () => { location.hash = "hardware"; });
 let hwKeySeen = "off";
 M.onLive(() => {
   updateBar(); if (cur && cur.onLive) cur.onLive();
@@ -716,7 +723,7 @@ VIEWS.building = (el) => {
       const btn = sup !== "ok" ? "" : linked ? `<button class="btns" type="button" id="hwOff">${ic("power", "sm")}Disconnect</button>` : `<button class="btnp" type="button" id="hwOn">${ic("usb", "sm")}${L ? "Try again" : "Link ESP32"}</button>`;
       const supMsg = sup === "unsupported" ? "This browser has no Web Serial. Use Chrome or Edge on a laptop or desktop (not a phone, not Firefox or Safari)." : sup === "blocked" ? "USB access is blocked inside the published page. Download the HTML file and open it from your computer in Chrome or Edge." : "";
       body.innerHTML = `
-        <div class="banner" style="margin-bottom:12px">${ic("info")}<span>Reads a NEST ESP32 over USB and shows it as <b>DKM-104 · Back</b>. Read-only: the page never sends commands and cannot switch anything. This link has not yet been tested with a real board; until valid data arrives, every device on this page is simulated.</span></div>
+        <div class="banner" style="margin-bottom:12px">${ic("info")}<span>Reads a NEST ESP32 over USB and shows it as <b>DKM-104 · Back</b>. Legacy CSV is read-only. JSON devices can be controlled from the Hardware tab after selecting a room. This link has not yet been tested with a real board; until valid data arrives, every device on this page is simulated.</span></div>
         <div class="hwst" id="hwSt"><i class="dot ${h.dot}"></i><span id="hwTitle">${esc(h.title)}</span><span class="sub" id="hwSub"></span><span style="margin-left:auto;display:flex;gap:8px">${btn}</span></div>
         ${supMsg ? `<p class="note" style="margin:10px 0 0">${esc(supMsg)}</p>` : ""}
         <p class="note" id="hwMsg" style="margin:10px 0 0"${st.liveMsg ? "" : " hidden"}></p>
@@ -788,6 +795,35 @@ VIEWS.building = (el) => {
 };
 
 /* ======================= ENERGY ======================= */
+VIEWS.hardware = (el) => {
+  const sup = M.serialSupport();
+  el.innerHTML = `<div class="card pad"><h2>Hardware monitor</h2><div class="banner">Live single-classroom hardware monitor, separate from the 4-floor simulation, savings estimates, and simulated overrides. Legacy CSV is read-only.</div><div class="hwst"><label>Physical room <select id="physicalRoom"><option value="">Select a room</option>${S.ROOMS.filter(r => r.type !== "corridor").map(r => `<option value="${esc(r.id)}">${esc(r.id)} · ${esc(r.name)}</option>`).join("")}</select></label> <button class="btnp" id="hwConnect">Link ESP32</button> <button class="btns" id="hwDisconnect">Disconnect</button></div><div id="hardwareData"></div><div id="hardwareControls" class="hwgrid"></div><button class="btns" id="hwExport">Export telemetry CSV</button><h3>Raw serial log</h3><pre id="hardwareLog" class="rawlog"></pre></div>`;
+  const room = el.querySelector("#physicalRoom"); room.value = st.hwRoom;
+  if (sup !== "ok") {
+    el.querySelector("#hwConnect").hidden = true;
+    const message = document.createElement("p");
+    message.className = "note";
+    message.textContent = sup === "unsupported" ? "This browser has no Web Serial. Use Chrome or Edge on a laptop or desktop (not a phone, not Firefox or Safari)." : "USB access is blocked inside the published page. Download the HTML file and open it from your computer in Chrome or Edge.";
+    el.querySelector("#hardwareData").before(message);
+  }
+  room.onchange = () => { M.setHwRoom(room.value); render(); };
+  el.querySelector("#hwConnect").onclick = () => M.connectSerial();
+  el.querySelector("#hwDisconnect").onclick = () => M.disconnectSerial();
+  const groups = [["Fan", [["Auto","A"],["On","M"],["Off","F"],["Normal","N"],["Presentation","P"]]], ["Room light RGB", [["Auto","U"],["On","W"],["Off","X"]]], ["G33 buzzer", [["Preview","B"],["Double beep","R"],["Test","T"],["Stop","S"]]]];
+  const controls = el.querySelector("#hardwareControls");
+  controls.innerHTML = groups.map(([name, buttons]) => `<div class="hwk"><h3>${name}</h3>${buttons.map(([label, cmd]) => `<button class="pillbtn" data-command="${cmd}">${label}</button>`).join(" ")}</div>`).join("");
+  controls.onclick = e => { const b = e.target.closest("button[data-command]"); if (b) M.sendSerial(b.dataset.command); };
+  function render() {
+    const L = st.live, d = L && L.json;
+    const active = M.canControlSerial();
+    controls.querySelectorAll("button").forEach(b => b.disabled = !active);
+    el.querySelector("#hardwareData").innerHTML = `<p>Status: ${esc(L ? L.state : "disconnected")}</p>` + (L && L.err ? `<p role="alert">${esc(L.err)}</p>` : "") + (st.liveMsg ? `<p role="status">${esc(st.liveMsg)}</p>` : "") + (d ? `<div class="hwgrid"><div class="hwk">Temperature: ${d.t === null ? "No data" : esc(d.t) + " °C"} · Humidity: ${d.h === null ? "No data" : esc(d.h) + " %"}</div><div class="hwk">Light ADC: ${esc(d.l)} · ${d.dark ? "Dark" : "Light"}</div><div class="hwk">PIR: ${d.p ? "Motion" : "Quiet"}</div><div class="hwk">${d.occupied ? "Occupied" : "Unoccupied"}<br>Idle: ${esc(d.idle)} · Timeout: ${esc(d.timeout)} · Lead: ${esc(d.lead)}</div><div class="hwk">Fan relay: ${d.fan ? "On" : "Off"} · Fan mode: ${esc(d.m)} · Light mode: ${esc(d.lm)}</div><div class="hwk">Alert: ${esc(d.alert)} · DHT: ${esc(d.dht)} · OLED: ${esc(d.oled)} · Warning pattern: ${esc(d.warning_pattern)} · Warning step: ${esc(d.warning_step)} · Song: ${esc(d.song)} · Step: ${esc(d.step)} · Pad: ${esc(d.pad)}</div><div class="hwk">Received UTC: ${esc(d.receivedUtc)}</div></div>` : "<p>No JSON telemetry.</p>") + `<div class="hwgrid"><div class="hwk">Energy kWh/kW: — <span class="muted">not available from hardware</span></div><div class="hwk">People count: — <span class="muted">not available from hardware</span></div><div class="hwk">ML predictions: — <span class="muted">not available from hardware</span></div></div>`;
+    el.querySelector("#hardwareLog").textContent = L ? L.log.map(x => new Date(x.at).toISOString() + " " + x.line).join("\n") : "";
+  }
+  el.querySelector("#hwExport").onclick = () => { const history = st.live && st.live.history; if (!history || !history.length) return; const keys = [...new Set(history.flatMap(x => Object.keys(x.frame)))]; const quote = v => '"' + (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? "'" : "") + String(v == null ? "" : v).replace(/"/g, '""') + '"'; const csv = [ ["receivedUtc", ...keys].map(quote).join(","), ...history.map(x => [x.receivedUtc, ...keys.map(k => x.frame[k])].map(quote).join(",")) ].join("\n") + "\n"; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "hardware-telemetry.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  return { update: render, onLive: render };
+};
+
 VIEWS.energy = (el) => {
   el.innerHTML = `
   <div class="card pad" style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px 16px">
@@ -1368,33 +1404,9 @@ if (flasherLink && flasherModal) {
     if (typeof flasherModal.close === "function") flasherModal.close();
     else flasherModal.hidden = true;
   });
-  document.getElementById("connectSerialBtn").addEventListener("click", async () => {
-    const statusEl = document.getElementById("serialStatus");
-    try {
-      if (!navigator.serial) {
-        statusEl.textContent = "Web Serial API is not supported in this browser. Please use Chrome or Edge.";
-        return;
-      }
-      statusEl.textContent = "Requesting serial port...";
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
-      statusEl.textContent = "Connected successfully! Reading ESP32 telemetry...";
-      const reader = port.readable.getReader();
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          const text = new TextDecoder().decode(value);
-          if (text) statusEl.textContent = "Receiving data: " + text.trim().slice(0, 60);
-          break;
-        }
-      } finally {
-        reader.releaseLock();
-        await port.close();
-      }
-    } catch (err) {
-      statusEl.textContent = "Connection note: " + (err.message || err);
-    }
+  document.getElementById("connectSerialBtn").addEventListener("click", () => {
+    if (typeof flasherModal.close === "function") flasherModal.close(); else flasherModal.hidden = true;
+    location.hash = "hardware"; M.connectSerial();
   });
 }
 go((location.hash || "#overview").slice(1));

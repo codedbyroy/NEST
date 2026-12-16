@@ -9,10 +9,10 @@ const URL = process.env.NEST_URL || "file://" + FILE;
 const EXE = process.env.PW_CHROMIUM || undefined; // optional path to a Chromium binary
 const MOCK = () => {
   const enc = new TextEncoder();
-  const S = (window.__serial = { mode: "ok", opened: 0, closed: 0, cancelled: 0, writeAccess: 0, lastOpts: null, ctrl: null });
+  const S = (window.__serial = { mode: "ok", opened: 0, closed: 0, cancelled: 0, writeAccess: 0, writes: [], writerLocked: false, writerReleased: 0, lastOpts: null, ctrl: null });
   class FakePort extends EventTarget {
     constructor() { super(); this.readable = null; }
-    get writable() { S.writeAccess++; return null; }
+    get writable() { S.writeAccess++; return { getWriter() { S.writerLocked = true; return { async write(bytes) { S.writes.push(...bytes); }, releaseLock() { S.writerLocked = false; S.writerReleased++; } }; } }; }
     getInfo() { return { usbVendorId: 0x10c4, usbProductId: 0xea60 }; }
     async open(o) {
       S.lastOpts = o;
@@ -112,7 +112,7 @@ const MOCK = () => {
   ok("inputs kept in this browser after reload", (await p.inputValue("#pNum")) === "25" && (await p.inputValue("#sNum")) === "40");
   ok("simulation result untouched by the estimates", (await E(() => PNM.D.tot(PNM.D.bld, "after"))) === simBefore, (simBefore / 1000).toFixed(1) + " kWh");
   for (const [h, t] of [["estimate", "Savings & cost"], ["deployment", "Savings & cost"], ["present", "Overview"]]) { await p.goto(URL + "#" + h); await wait(300); ok(`old #${h} link opens ${t}`, (await txt("#pageTitle")) === t); }
-  ok("no Deployment or Faculty pages in the nav", await E(() => ![...document.querySelectorAll("#nav button")].some((b) => /Deployment|Faculty/.test(b.textContent)) && document.querySelectorAll("#nav button").length === 7));
+  ok("no Deployment or Faculty pages in the nav", await E(() => ![...document.querySelectorAll("#nav button")].some((b) => /Deployment|Faculty/.test(b.textContent)) && document.querySelectorAll("#nav button").length === 8));
   await p.goto(URL + "#overview"); await wait(300);
   ok("simulation controls visible again on simulation pages", await p.isVisible("#daySel"));
 
@@ -121,7 +121,7 @@ const MOCK = () => {
   await p.click("#hwDet summary"); await wait(100);
   const title = () => txt("#hwTitle"), sub = () => txt("#hwSub"), side = () => txt("#hwText");
   ok("starts not linked", (await title()) === "Not linked" && (await side()) === "Hardware: not linked" && !!(await p.$("#hwOn")));
-  ok("read-only notice and untested label present", /never sends commands/.test(await txt("#hwBody")) && /not yet been tested with a real board/.test(await txt("#hwBody")));
+  ok("read-only notice and untested label present", /Legacy CSV is read-only/.test(await txt("#hwBody")) && /not yet been tested with a real board/.test(await txt("#hwBody")));
   ok("instructions mention Chrome or Edge, the monitor and EN/RST", /Chrome or Edge/.test(await txt("#hwBody")) && /serial monitor/.test(await txt("#hwBody")) && /EN\/RST/.test(await txt("#hwBody")));
   await E(() => (__serial.mode = "cancel")); await p.click("#hwOn"); await wait(200);
   ok("picker cancelled: stays not linked, says no port selected", (await title()) === "Not linked" && /No port selected/.test(await txt("#hwMsg")));
@@ -168,7 +168,22 @@ const MOCK = () => {
   ok("page never touched port.writable (read-only)", (await E(() => __serial.writeAccess)) === 0);
   ok("mains safety warning in the hardware panel", /Mains safety/.test(await txt("#hwBody")) && /qualified electrician/.test(await txt("#hwBody")));
   await p.goto(URL + "#overview"); await wait(300); await p.click("#hwLine"); await wait(500);
-  ok("sidebar hardware line opens the hardware panel", (await txt("#pageTitle")) === "Building" && (await E(() => document.getElementById("hwDet").open)));
+  ok("sidebar hardware line opens the hardware panel", (await txt("#pageTitle")) === "Hardware");
+
+  /* ---------------- JSON hardware monitor ---------------- */
+  await p.goto(URL + "#hardware"); await wait(300);
+  await p.selectOption("#physicalRoom", { index: 1 }); await p.click("#hwConnect"); await wait(200);
+  const frame = { nest: 1, t: 24, h: 60, l: 123, dark: 1, p: 1, q: 0, occupied: 1, idle: 1, timeout: 30, lead: 2, fan: 1, warn: 0, lamp: 0, m: "A", lm: "U", alert: 0, dht: "ok", oled: "ok", warning_pattern: 0, warning_step: 0, song: 0, step: 0, pad: 0 };
+  await E(x => __send(JSON.stringify(x) + "\n"), frame); await wait(200);
+  ok("JSON frame renders and enables commands", /24 °C/.test(await txt("#hardwareData")) && await p.isEnabled('[data-command="A"]'));
+  await p.click('[data-command="A"]');
+  await E(x => { const t = JSON.stringify(x); __send(t.slice(0, 12)); __send(t.slice(12) + "\n" + JSON.stringify({ ...x, t: null, h: null }) + "\n"); }, frame); await wait(200);
+  ok("split and multiple JSON frames preserve history and null climate", await E(() => PNM.st.live.history.length === 3) && /No data/.test(await txt("#hardwareData")));
+  await wait(1500); ok("heartbeat and command bytes written", await E(() => __serial.writes.includes(75) && __serial.writes.includes(65)));
+  await wait(1100); const before = await E(() => __serial.writes.length); await wait(1600);
+  ok("stale JSON disables controls and stops heartbeat", await p.isDisabled('[data-command="A"]') && await E(() => __serial.writes.length) === before);
+  await E(x => __send(JSON.stringify(x) + "\n"), frame); await wait(200); await p.click("#hwDisconnect"); await wait(300);
+  ok("disconnect sends F and releases writer and reader", await E(() => __serial.writes.at(-1) === 70 && !__serial.writerLocked && __serial.writerReleased === 1 && __serial.cancelled >= 2));
 
   /* ---------------- unsupported and blocked ---------------- */
   const c2 = await b.newContext(); await c2.addInitScript(() => Object.defineProperty(navigator, "serial", { value: undefined, configurable: true }));
@@ -177,7 +192,7 @@ const MOCK = () => {
   await c2.close();
   const wrap = path.join(os.tmpdir(), "nest_iframe_" + process.pid + ".html"); fs.writeFileSync(wrap, `<!doctype html><iframe src="${URL}#building" width="1300" height="900"></iframe>`);
   const c3 = await b.newContext(); await c3.addInitScript(MOCK); const w = await c3.newPage(); await w.goto("file://" + wrap); await w.waitForTimeout(1200);
-  const fr = w.frames().find((f) => f.url().includes("NEST_Dashboard")); await fr.click("#hwDet summary");
+  const fr = w.frames().find((f) => f.url().includes(URL)); await fr.click("#hwDet summary");
   ok("inside a frame (published page): USB blocked, no link button", /blocked inside the published page/.test(await fr.textContent("#hwBody")) && !(await fr.$("#hwOn")));
   await c3.close(); fs.unlinkSync(wrap);
 
